@@ -1,0 +1,91 @@
+name: FilePulse Control Center
+on:
+  workflow_dispatch:
+    inputs:
+      price:
+        description: "Цена PRO, ₽"
+        required: true
+        default: "499"
+        type: string
+      sale:
+        description: "Включить акцию"
+        type: boolean
+        default: false
+      sale_price:
+        description: "Цена по акции, ₽"
+        required: true
+        default: "299"
+        type: string
+      notice:
+        description: "Объявление (пусто — убрать)"
+        type: string
+        default: ""
+      latest_version:
+        description: "Номер опубликованной сборки (versionCode)"
+        type: string
+        required: true
+        default: "26"
+permissions:
+  contents: read
+concurrency:
+  group: filepulse-config-main
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Validate and publish configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          inputs = event["inputs"]
+          path = Path("config.json")
+          old = json.loads(path.read_text())
+          def number(key, maximum):
+              value = str(inputs[key])
+              if not re.fullmatch(r"[0-9]{1,9}", value):
+                  raise ValueError("Invalid integer: " + key)
+              value = int(value)
+              if not 1 <= value <= maximum:
+                  raise ValueError("Out of range: " + key)
+              return value
+          price = number("price", 100000)
+          discount = number("sale_price", price)
+          latest = number("latest_version", 1000000)
+          sale_value = str(inputs.get("sale", False)).lower()
+          if sale_value not in ("true", "false"):
+              raise ValueError("Invalid sale switch")
+          sale = sale_value == "true"
+          notice = inputs.get("notice", "")
+          if not isinstance(notice, str) or len(notice.encode("utf-16-le")) // 2 > 480:
+              raise ValueError("Announcement too long")
+          if any(ord(c) < 32 and c not in "\n\t" for c in notice):
+              raise ValueError("Invalid control character")
+          revision = old["revision"] + 1
+          if not 1 <= revision <= 2147483647:
+              raise ValueError("Invalid revision")
+          config = dict(schema=1, revision=revision, price=price,
+                        sale_price=discount, sale=sale,
+                        effective_price=discount if sale else price,
+                        notice=notice, latest_version=latest,
+                        payments_ready=False, sales_enabled=False)
+          path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(f"FilePulse: {config['effective_price']} RUB, revision {revision}. Payments disabled.\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config.json
+          git commit -m "Update public FilePulse offer"
+          git push origin HEAD:main
