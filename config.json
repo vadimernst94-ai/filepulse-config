@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "price": 499,
-  "sale_price": 299,
+  "sale_price": 199,
   "sale": true,
-  "effective_price": 299,
+  "effective_price": 199,
   "notice": "",
   "latest_version": 1,
-  "revision": 8,
+  "revision": 9,
   "payments_ready": false,
   "sales_enabled": false
 }
